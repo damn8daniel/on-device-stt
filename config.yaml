@@ -1,0 +1,68 @@
+# On-Device STT Configuration
+# ===========================
+
+audio:
+  sample_rate: 16000
+  n_fft: 512
+  hop_length: 160          # 10ms at 16kHz
+  win_length: 400          # 25ms at 16kHz
+  n_mels: 80
+  fmin: 0.0
+  fmax: 8000.0
+
+vad:
+  energy_threshold: 0.01
+  zcr_threshold: 0.1
+  min_speech_duration: 0.25   # seconds
+  min_silence_duration: 0.5   # seconds
+  frame_length: 0.025         # seconds
+  frame_step: 0.01            # seconds
+
+augmentation:
+  speed_perturb_factors: [0.9, 1.0, 1.1]
+  spec_augment:
+    freq_mask_param: 27
+    time_mask_param: 100
+    num_freq_masks: 2
+    num_time_masks: 2
+
+model:
+  encoder:
+    input_dim: 80             # n_mels
+    encoder_dim: 256
+    num_heads: 4
+    num_layers: 12
+    feed_forward_dim: 1024
+    conv_kernel_size: 31
+    dropout: 0.1
+    subsampling_factor: 4
+  decoder:
+    vocab_size: 128           # ASCII characters + specials
+    blank_id: 0
+
+decoder:
+  beam_width: 10
+  lm_weight: 0.3
+  length_bonus: 0.6
+
+quantization:
+  dynamic: true
+  static_calibration_steps: 100
+
+training:
+  batch_size: 16
+  learning_rate: 0.001
+  warmup_steps: 10000
+  max_epochs: 100
+  grad_clip: 5.0
+  accumulate_grad_batches: 4
+
+tokenizer:
+  type: "char"                # "char" or "bpe"
+  vocab_file: null            # path to vocab file
+  languages: ["en", "ru"]
+
+inference:
+  chunk_size_ms: 640          # streaming chunk size
+  overlap_ms: 160
+  use_onnx: false

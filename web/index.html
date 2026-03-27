@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>On-Device STT</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+            background: #0a0a0a;
+            color: #e0e0e0;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .container {
+            max-width: 640px;
+            width: 100%;
+            padding: 2rem;
+        }
+        h1 {
+            font-size: 1.8rem;
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+            color: #fff;
+        }
+        .subtitle {
+            color: #888;
+            margin-bottom: 2rem;
+            font-size: 0.95rem;
+        }
+        .card {
+            background: #161616;
+            border: 1px solid #2a2a2a;
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+        .record-btn {
+            width: 100%;
+            padding: 1rem;
+            font-size: 1.1rem;
+            font-weight: 500;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            background: #2563eb;
+            color: #fff;
+        }
+        .record-btn:hover { background: #1d4ed8; }
+        .record-btn.recording {
+            background: #dc2626;
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+        .upload-area {
+            border: 2px dashed #333;
+            border-radius: 8px;
+            padding: 1.5rem;
+            text-align: center;
+            cursor: pointer;
+            transition: border-color 0.2s;
+            margin-top: 1rem;
+        }
+        .upload-area:hover { border-color: #555; }
+        .upload-area input { display: none; }
+        .result {
+            display: none;
+            margin-top: 1rem;
+        }
+        .result.visible { display: block; }
+        .transcription {
+            font-size: 1.2rem;
+            line-height: 1.6;
+            padding: 1rem;
+            background: #1a1a2e;
+            border-radius: 8px;
+            border: 1px solid #2a2a4e;
+            min-height: 60px;
+            word-wrap: break-word;
+        }
+        .metrics {
+            display: flex;
+            gap: 1rem;
+            margin-top: 0.75rem;
+        }
+        .metric {
+            background: #1a1a1a;
+            padding: 0.5rem 0.75rem;
+            border-radius: 6px;
+            font-size: 0.85rem;
+        }
+        .metric span { color: #888; }
+        .metric strong { color: #4ade80; }
+        .spinner {
+            display: none;
+            text-align: center;
+            padding: 1rem;
+            color: #888;
+        }
+        .spinner.visible { display: block; }
+        .info {
+            font-size: 0.8rem;
+            color: #555;
+            text-align: center;
+            margin-top: 1rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>On-Device Speech-to-Text</h1>
+        <p class="subtitle">Runs entirely on your machine. No external APIs. Supports English & Russian.</p>
+
+        <div class="card">
+            <button class="record-btn" id="recordBtn" onclick="toggleRecording()">
+                Press to Record
+            </button>
+
+            <div class="upload-area" onclick="document.getElementById('fileInput').click()">
+                <p>Or drop / click to upload an audio file (WAV, MP3)</p>
+                <input type="file" id="fileInput" accept="audio/*" onchange="handleFileUpload(event)">
+            </div>
+        </div>
+
+        <div class="spinner" id="spinner">Processing...</div>
+
+        <div class="card result" id="result">
+            <div class="transcription" id="transcription"></div>
+            <div class="metrics">
+                <div class="metric"><span>Duration:</span> <strong id="metricDuration">-</strong></div>
+                <div class="metric"><span>RTF:</span> <strong id="metricRTF">-</strong></div>
+                <div class="metric"><span>Tokens:</span> <strong id="metricTokens">-</strong></div>
+            </div>
+        </div>
+
+        <p class="info">Model outputs may be random if untrained weights are used.</p>
+    </div>
+
+    <script>
+        let mediaRecorder = null;
+        let audioChunks = [];
+        let isRecording = false;
+
+        function toggleRecording() {
+            if (isRecording) {
+                stopRecording();
+            } else {
+                startRecording();
+            }
+        }
+
+        async function startRecording() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                audioChunks = [];
+
+                mediaRecorder.ondataavailable = (e) => {
+                    if (e.data.size > 0) audioChunks.push(e.data);
+                };
+
+                mediaRecorder.onstop = () => {
+                    const blob = new Blob(audioChunks, { type: 'audio/wav' });
+                    stream.getTracks().forEach(t => t.stop());
+                    transcribeBlob(blob);
+                };
+
+                mediaRecorder.start();
+                isRecording = true;
+                document.getElementById('recordBtn').textContent = 'Stop Recording';
+                document.getElementById('recordBtn').classList.add('recording');
+            } catch (err) {
+                alert('Microphone access denied: ' + err.message);
+            }
+        }
+
+        function stopRecording() {
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+            }
+            isRecording = false;
+            document.getElementById('recordBtn').textContent = 'Press to Record';
+            document.getElementById('recordBtn').classList.remove('recording');
+        }
+
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (file) transcribeBlob(file);
+        }
+
+        async function transcribeBlob(blob) {
+            const spinner = document.getElementById('spinner');
+            const result = document.getElementById('result');
+            spinner.classList.add('visible');
+            result.classList.remove('visible');
+
+            const formData = new FormData();
+            formData.append('audio', blob, 'recording.wav');
+
+            try {
+                const resp = await fetch('/api/transcribe', { method: 'POST', body: formData });
+                const data = await resp.json();
+
+                if (data.error) {
+                    document.getElementById('transcription').textContent = 'Error: ' + data.error;
+                } else {
+                    document.getElementById('transcription').textContent = data.text || '(empty)';
+                    document.getElementById('metricDuration').textContent = data.duration_s + 's';
+                    document.getElementById('metricRTF').textContent = data.rtf;
+                    document.getElementById('metricTokens').textContent = data.tokens;
+                }
+                result.classList.add('visible');
+            } catch (err) {
+                document.getElementById('transcription').textContent = 'Error: ' + err.message;
+                result.classList.add('visible');
+            }
+            spinner.classList.remove('visible');
+        }
+    </script>
+</body>
+</html>
